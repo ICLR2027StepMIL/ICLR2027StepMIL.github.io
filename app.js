@@ -118,7 +118,7 @@
       ctx.fillRect(x0, 0, Math.max(x1 - x0 - gap, 0.6), h);
     });
     if (!labelOf) return;
-    ctx.font = `500 11.5px ${tok("--font-body")}`;
+    ctx.font = `500 ${Math.min(14, Math.max(11.5, h * 0.4))}px ${tok("--font-body")}`;
     ctx.textBaseline = "middle";
     for (const [start, len, c] of segs) {
       if (c < 0) continue;
@@ -311,6 +311,66 @@
     return api;
   }
 
+  /* ---------- views that follow the scroll position ---------- */
+
+  // Calls set(true) once the page is scrolled down to turnAt(), and set(false) once it is scrolled back
+  // gap() pixels above that. The view changes only when one of the two positions is crossed, so a view
+  // chosen by hand stays until then.
+  function scrollSwitch(turnAt, gap, set) {
+    let zone = null;
+    const check = () => {
+      const turn = turnAt();
+      const next = scrollY >= turn ? true : scrollY <= turn - gap() ? false : zone;
+      if (next === zone) return;
+      zone = next;
+      set(next);
+    };
+    addEventListener("scroll", check, { passive: true });
+    check();
+  }
+
+  /* ---------- running text: compounds such as "soft-target" are not broken at the hyphen ---------- */
+
+  function keepCompounds(root) {
+    for (const block of root.querySelectorAll("p, h2, h3, h4, dd, figcaption")) {
+      const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT), nodes = [];
+      while (walker.nextNode()) nodes.push(walker.currentNode);
+      for (const node of nodes) {
+        const parent = node.parentElement;
+        if (!/\w-\w/.test(node.data) || parent.closest("pre, code, svg, button, .nb")) continue;
+        if (/flex|grid/.test(getComputedStyle(parent).display)) continue;   // a span there would become a separate item
+        const parts = node.data.split(/(\w+(?:-\w+)+)/);
+        node.replaceWith(...parts.map((part, i) => (i % 2 ? mk("span", "nb", part) : part)));
+      }
+    }
+  }
+
+  /* ---------- segmented controls: the mark of the selected button slides to the next one ---------- */
+
+  const segPlaces = [];
+  function initSegs() {
+    for (const seg of document.querySelectorAll(".seg")) {
+      const thumb = mk("i", "seg-thumb");
+      thumb.setAttribute("aria-hidden", "true");
+      seg.prepend(thumb);
+      seg.classList.add("has-thumb");
+      const place = () => {
+        const b = seg.querySelector('button[aria-pressed="true"]');
+        if (!b) return;
+        thumb.style.width = `${b.offsetWidth}px`;
+        thumb.style.height = `${b.offsetHeight}px`;
+        thumb.style.transform = `translate(${b.offsetLeft}px, ${b.offsetTop}px)`;
+      };
+      place();
+      segPlaces.push(place);
+      new MutationObserver(place).observe(seg,
+        { subtree: true, childList: true, attributes: true, attributeFilter: ["aria-pressed"] });
+      new ResizeObserver(place).observe(seg);
+      // slide only after the first placement
+      requestAnimationFrame(() => requestAnimationFrame(() => seg.classList.add("is-live")));
+    }
+  }
+
   /* ---------- opener: one HAPT test bag, "which" against "when" ---------- */
 
   async function initDemo() {
@@ -336,21 +396,12 @@
       for (const b of buttons) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
     };
     for (const b of buttons) b.onclick = () => setMode(b.dataset.mode);
-    // The opener starts on "which". It turns to "when" once the page is scrolled far enough to bring the
-    // hidden rows to the middle of the window, and back to "which" on the way up. The view changes only
-    // when one of the two scroll positions is crossed, so a view chosen by hand stays until then.
+    // The opener starts on "which" and turns to "when" once the hidden rows reach the middle of the window.
     const hidden = root.querySelectorAll(".tl-row[data-reveal]");
-    let zone = null;
-    const onScroll = () => {
+    scrollSwitch(() => {
       const top = hidden[0].getBoundingClientRect().top, bottom = hidden[hidden.length - 1].getBoundingClientRect().bottom;
-      const turn = Math.max(140, (top + bottom) / 2 + scrollY - innerHeight * 0.56), back = turn - 90;
-      const next = scrollY >= turn ? "when" : scrollY <= back ? "which" : zone;
-      if (next === zone) return;
-      zone = next;
-      setMode(next);
-    };
-    addEventListener("scroll", onScroll, { passive: true });
-    onScroll();
+      return Math.max(140, (top + bottom) / 2 + scrollY - innerHeight * 0.56);
+    }, () => 90, (on) => setMode(on ? "when" : "which"));
     $("#demo-cap").textContent =
       `HAPT test bag \u00b7 ${Math.round(ds.T / ds.fs)} s \u00b7 waist-worn smartphone, ${ds.fs} Hz \u00b7 ` +
       `StepMIL timestep accuracy ${Math.round(bag.acc.stepmil * 100)}%. Hover over the timeline to inspect the class at each timestep.`;
@@ -828,7 +879,7 @@
       [.30, .46, .66, .88, .96, .90, .36, .84, .72, .80, .40, .20, .06, .05, .05, .05, .04, .06, .05, .05, .10, .08, .05, .20],
       [.06, .05, .05, .05, .05, .06, .10, .08, .12, .22, .44, .62, .93, .88, .46, .14, .10, .05, .05, .05, .05, .05, .05, .05],
       [.24, .18, .08, .04, .05, .05, .44, .06, .05, .05, .05, .05, .06, .08, .40, .78, .56, .74, .90, .95, .86, .70, .66, .40],
-      [.05, .12, .06, .04, .05, .04, .08, .05, .04, .06, .05, .04, .05, .06, .05, .08, .40, .06, .05, .06, .08, .40, .60, .34],
+      [.20, .10, .06, .04, .05, .04, .08, .05, .04, .06, .05, .04, .05, .06, .05, .08, .15, .06, .05, .06, .08, .10, .12, .17],
     ],
     ang: [-6, 4, -2, 6, 0, -5, 3, 8, -3, 5, 132, 146, 138, 144, 150, 276, 288, 281, 274, 283, 290, 279, 285, 280],
     tau: 0.15,                                           // temperature of the initial targets
@@ -905,7 +956,7 @@
           set(line, { "stroke-width": (on ? 1.2 + 4.5 * share : 1).toFixed(2), opacity: (on ? 1 : 0.1 + 0.5 * share).toFixed(2) });
         });
       }
-      const names = { "-1": "left neighbor", 0: "self", 1: "right neighbor" };
+      const names = { "-1": "left", 0: "self", 1: "right" };
       $("#lstp-read").textContent = `Propagation weights at timestep ${focus + 1}: ` +
         out[focus].src.map(({ j, share }) => `${names[j - focus]} ${Math.round(share * 100)}%`).join(" \u00b7 ");
     };
@@ -1191,14 +1242,17 @@
     };
     for (const b of buttons) b.onclick = () => { clearTimeout(timer); show(b.dataset.phase); };
     show("train");
-    // the first time the figure is seen, fade from the training view to the inference view
-    if (!("IntersectionObserver" in window)) { show("infer"); return; }
-    const seen = new IntersectionObserver((entries) => {
-      if (!entries.some((en) => en.isIntersecting)) return;
-      seen.disconnect();
-      timer = setTimeout(() => show("infer"), 900);
-    }, { threshold: 0.5 });
-    seen.observe(fig.querySelector(".arch-frame"));
+    // The figure enters in the training view. Once half of it is inside the window it fades to the
+    // inference view, after a pause that leaves the training view readable; scrolling back up restores it.
+    const frame = fig.querySelector(".arch-frame");
+    scrollSwitch(() => {
+      const r = frame.getBoundingClientRect();
+      return r.top + scrollY + r.height * 0.5 - innerHeight;
+    }, () => Math.min(130, frame.offsetHeight * 0.35), (on) => {
+      clearTimeout(timer);
+      if (on) timer = setTimeout(() => show("infer"), 600);
+      else show("train");
+    });
   }
 
   /* ---------- start, and redraw on resize, font load and theme change ---------- */
@@ -1207,6 +1261,8 @@
   const rebuildMap = initMap();
   const rebuildHow = initHow();
   initArch();
+  initSegs();
+  keepCompounds($("main"));
   initCopy();
   initDemo();
   initExamples();
@@ -1217,6 +1273,7 @@
     pending = requestAnimationFrame(() => {
       tokens = {};
       for (const t of timelines) t.draw();
+      for (const place of segPlaces) place();
       rebuildChart();
       rebuildMap();
       rebuildHow();

@@ -24,7 +24,8 @@
   function inkOn(hex) {
     const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
       .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] > 0.36 ? "#14171c" : "#ffffff";
+    // Equal contrast against the two available label colors occurs near 0.198 luminance.
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] > 0.198 ? "#14171c" : "#ffffff";
   }
 
   /* ---------- data ---------- */
@@ -268,11 +269,13 @@
         return;
       }
       const first = tracks[0], last = tracks[tracks.length - 1];
-      cross.style.left = `${first.offsetLeft + frac * first.offsetWidth}px`;
+      const x = first.offsetLeft + frac * first.offsetWidth;
+      cross.style.left = `${x}px`;
       cross.style.top = `${first.offsetTop}px`;
       cross.style.height = `${last.offsetTop + last.offsetHeight - first.offsetTop}px`;
       cross.classList.add("on");
       flag.textContent = timeText(ds, frac);
+      flag.style.left = `${Math.min(0, root.clientWidth - x - flag.offsetWidth / 2)}px`;
       for (const r of reads) {
         const { text, swatch } = r.at(frac);
         r.val.textContent = "";
@@ -306,7 +309,12 @@
       e.preventDefault();
     };
 
-    const api = { root, draw: () => { draws.forEach((d) => d()); if (at != null) setCursor(at); } };
+    const api = { root, draw: () => {
+      draws.forEach((d) => d());
+      // A hidden cursor can retain its desktop offset when switching to a narrow viewport.
+      if (at == null) cross.style.left = "0px";
+      else setCursor(at);
+    } };
     for (const t of timelines) if (t.root === root) timelines.delete(t);
     timelines.add(api);
     setCursor(null);
@@ -346,6 +354,26 @@
         node.replaceWith(...parts.map((part, i) => (i % 2 ? mk("span", "nb", part) : part)));
       }
     }
+  }
+
+  function initNavigation() {
+    const toggle = $(".nav-toggle"), nav = $("#sections");
+    const close = () => toggle.setAttribute("aria-expanded", "false");
+    toggle.hidden = false;
+    toggle.addEventListener("click", () => {
+      toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+    });
+    nav.addEventListener("click", close);
+    const outside = (e) => { if (!nav.contains(e.target) && !toggle.contains(e.target)) close(); };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && toggle.getAttribute("aria-expanded") === "true") {
+        close();
+        toggle.focus();
+      }
+    });
+    matchMedia("(max-width: 860px)").addEventListener("change", close);
   }
 
   /* ---------- segmented controls: the mark of the selected button slides to the next one ---------- */
@@ -407,7 +435,7 @@
     }, () => 90, (on) => setMode(on ? "when" : "which"));
     $("#demo-cap").textContent =
       `HAPT test bag \u00b7 ${Math.round(ds.T / ds.fs)} s \u00b7 waist-worn smartphone, ${ds.fs} Hz \u00b7 ` +
-      `StepMIL timestep accuracy ${Math.round(bag.acc.stepmil * 100)}%. Hover over the timeline to inspect the class at each timestep.`;
+      `StepMIL timestep accuracy ${Math.round(bag.acc.stepmil * 100)}%.`;
   }
 
   /* ---------- examples ---------- */
@@ -512,7 +540,7 @@
     datasets: ["OPPORTUNITY", "DOD-H", "HARTH", "HAPT", "HMC", "MIT-BIH"],
     methods: ["MI-Net", "ABMIL", "Additive MIL", "MILLET", "TimeMIL", "StepMIL"],
     metrics: [
-      { label: "Instance macro-F1",
+      { label: "Instance macro-F1", short: "Macro-F1",
         note: "Macro-F1 over all test timesteps. On OPPORTUNITY and HAPT, background is treated as a class.",
         v: [[.113, .301, .567, .548, .359, .269], [.115, .286, .597, .561, .374, .197],
             [.111, .289, .601, .556, .369, .214], [.112, .287, .586, .554, .378, .222],
@@ -531,6 +559,18 @@
   };
   const OURS = RESULTS.methods.length - 1;
   const fmt = (v) => v.toFixed(3).replace(/^0/, "");
+  const signed = (v, digits = 3) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(digits);
+  // Compare each dataset with its strongest baseline before averaging across datasets.
+  function compareMetric(m) {
+    const rows = RESULTS.datasets.map((_, d) => {
+      const vals = m.v.map((row) => row[d]);
+      const best = Math.max(...vals.slice(0, OURS)), ours = vals[OURS];
+      return { vals, best, ours, delta: ours - best, baseline: RESULTS.methods[vals.indexOf(best)] };
+    });
+    const mean = (key) => rows.reduce((s, r) => s + r[key], 0) / rows.length;
+    return { rows, wins: rows.filter((r) => r.delta > 0).length,
+             ours: mean("ours"), best: mean("best"), delta: mean("delta") };
+  }
   const SVG = "http://www.w3.org/2000/svg";
   const svg = (tag, attrs = {}, text) => {
     const el = document.createElementNS(SVG, tag);
@@ -541,33 +581,39 @@
 
   function initResults() {
     const box = $("#res-chart"), toggle = $("#res-metrics");
+    const stats = RESULTS.metrics.map(compareMetric);
+    const [f1, kappa] = stats;
+    const both = f1.rows.filter((r, i) => r.delta > 0 && kappa.rows[i].delta > 0).length;
+    $("#fact-wins").textContent = `${both} / ${f1.rows.length}`;
+    $("#fact-gain").textContent = `${signed(f1.delta * 100, 1)} pp`;
     let metric = 0, parts = [], geom = null;
     const tip = mk("div", "tip");
 
     const place = () => {
       const m = RESULTS.metrics[metric];
       parts.forEach((p, d) => {
-        const vals = m.v.map((row) => row[d]);
-        const base = vals.slice(0, OURS), ours = vals[OURS], best = Math.max(...base);
+        const { vals, ours, best, delta, baseline } = stats[metric].rows[d];
         vals.forEach((v, i) => { p.dots[i].style.transform = `translate(${geom.x(v)}px, 0px)`; });
         const lo = Math.min(...vals), hi = Math.max(...vals);
         p.range.style.transform = `translate(${geom.x(lo)}px, 0px) scaleX(${geom.x(hi) - geom.x(lo)})`;
-        const gain = Math.max(0, geom.x(ours) - geom.x(best));
-        p.gain.style.transform = `translate(${geom.x(best)}px, 0px) scaleX(${gain})`;
-        p.val.style.transform = `translate(${geom.x(ours)}px, 0px)`;
-        p.val.textContent = fmt(ours);
+        const gap = Math.abs(geom.x(ours) - geom.x(best));
+        p.gain.style.transform = `translate(${geom.x(Math.min(ours, best))}px, 0px) scaleX(${gap})`;
+        p.val.textContent = ours.toFixed(3);
+        if (p.base) p.base.textContent = `${baseline}  ${best.toFixed(3)}`;
+        p.delta.textContent = signed(delta);
+        p.delta.classList.toggle("positive", delta > 0);
         p.row.setAttribute("aria-label", `${RESULTS.datasets[d]}, ${m.label}: ` +
-          RESULTS.methods.map((name, i) => `${name} ${fmt(vals[i])}`).join(", "));
+          RESULTS.methods.map((name, i) => `${name} ${fmt(vals[i])}`).join(", ") +
+          `. Difference from best baseline (${baseline}) ${signed(delta)}.`);
       });
+    };
 
-      const wins = RESULTS.datasets.filter((_, d) =>
-        m.v[OURS][d] >= Math.max(...m.v.slice(0, OURS).map((r) => r[d]))).length;
-      const mean = (f) => RESULTS.datasets.reduce((s, _, d) => s + f(d), 0) / RESULTS.datasets.length;
-      const sum = $("#res-sum");
-      sum.textContent = "";
-      sum.append(mk("b", "", `StepMIL attains the highest score on ${wins} of ${RESULTS.datasets.length} datasets.`),
-        ` Mean over the six datasets: ${fmt(mean((d) => m.v[OURS][d]))}, compared with ` +
-        `${fmt(mean((d) => Math.max(...m.v.slice(0, OURS).map((r) => r[d]))))} for the best baseline on each dataset. ${m.note}`);
+    const describe = () => {
+      const m = RESULTS.metrics[metric], s = stats[metric];
+      $("#res-sum").replaceChildren(
+        mk("b", "", `StepMIL leads on ${s.wins} of ${s.rows.length} datasets`),
+        `${m.label} averages ${s.ours.toFixed(3)} for StepMIL and ${s.best.toFixed(3)} for the best baseline per dataset. Mean Δ is ${signed(s.delta)}.`);
+      $("#res-note").textContent = `Δ measures the difference from the highest baseline score on each dataset. We average differences before rounding. ${m.note}`;
 
       const table = mk("table");
       const head = mk("tr");
@@ -583,6 +629,9 @@
         });
         tbody.append(tr);
       });
+      const deltaRow = mk("tr");
+      deltaRow.append(mk("td", "", "Δ vs best baseline"), ...s.rows.map((r) => mk("td", "", signed(r.delta))));
+      tbody.append(deltaRow);
       table.append(mk("caption", "", `${m.label}, mean over three seeds. The best value of each dataset is underlined.`), thead, tbody);
       $("#res-table").replaceChildren(table);
     };
@@ -610,29 +659,45 @@
     const build = () => {
       const W = box.clientWidth;
       if (!W) return;
-      const left = W < 560 ? 118 : 132, right = W < 560 ? 22 : 28, top = 8, rowH = 46;
+      // On phones, put the label and numbers above each track so the plot keeps its full width.
+      const compact = W < 540, showBest = W >= 720;
+      const left = compact ? 14 : 136, right = compact ? 14 : showBest ? 350 : 180;
+      const top = 30, rowH = compact ? 62 : 46;
+      const xDelta = W - 5, xOurs = W - (compact ? 86 : 99), xBase = W - 190;
       const n = RESULTS.datasets.length, H = top + n * rowH + 30;
       geom = { x: (v) => left + v * (W - left - right) };
       const root = svg("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "group",
                                 "aria-label": "Dot plot of each method on the six datasets" });
-      for (let t = 0; t <= 5; t++) {
-        const x = geom.x(t / 5);
+      const header = (x, label, anchor = "end") =>
+        root.append(svg("text", { class: "col-head", x, y: 16, "text-anchor": anchor }, label));
+      header(4, "Dataset", "start");
+      if (showBest) header(xBase, "Best baseline");
+      header(xOurs, "StepMIL");
+      header(xDelta, "Δ vs best");
+      const ticks = W - left - right < 240 ? 4 : 5;
+      for (let t = 0; t <= ticks; t++) {
+        const x = geom.x(t / ticks);
         root.append(svg("line", { class: "grid", x1: x, x2: x, y1: top, y2: top + n * rowH }));
-        root.append(svg("text", { x, y: top + n * rowH + 20, "text-anchor": "middle" }, (t / 5).toFixed(1)));
+        root.append(svg("text", { x, y: top + n * rowH + 20, "text-anchor": "middle" }, String(t / ticks)));
       }
       parts = RESULTS.datasets.map((name, d) => {
-        const cy = top + d * rowH + rowH / 2 + 6;
+        const y = top + d * rowH, cy = y + (compact ? 43 : rowH / 2);
+        const ty = compact ? y + 18 : cy + 5;
         const row = svg("g", { class: "row", tabindex: 0, role: "img" });
-        row.append(svg("rect", { class: "band", x: 0, y: top + d * rowH, width: W, height: rowH, rx: 6 }));
-        row.append(svg("text", { class: "row-name", x: 4, y: cy + 5 }, name));
+        row.append(svg("rect", { class: "band", x: 0, y, width: W, height: rowH, rx: 6 }));
+        if (compact) row.append(svg("rect", { x: 0, y, width: W, height: 25, fill: "var(--bg)" }));
+        row.append(svg("text", { class: "row-name", x: 4, y: ty }, name));
         const range = svg("rect", { class: "range mv", x: 0, y: cy - 1.5, width: 1, height: 3 });
         const gain = svg("rect", { class: "gain mv", x: 0, y: cy - 1.5, width: 1, height: 3 });
         row.append(range, gain);
         const dots = RESULTS.methods.map((_, i) =>
           svg("circle", { class: `dot mv${i === OURS ? " ours" : ""}`, cx: 0, cy, r: i === OURS ? 6.5 : 5 }));
         row.append(...dots);
-        const val = svg("text", { class: "val mv", x: 0, y: cy - 13, "text-anchor": "middle" });
-        row.append(val);
+        const number = (cls, x) => svg("text", { class: cls, x, y: ty, "text-anchor": "end" });
+        const base = showBest ? number("baseline", xBase) : null;
+        const val = number("val", xOurs), delta = number("delta", xDelta);
+        if (base) row.append(base);
+        row.append(val, delta);
         row.addEventListener("pointermove", (e) => {
           const r = box.getBoundingClientRect();
           showTip(d, e.clientX - r.left, top + d * rowH + rowH / 2);
@@ -642,8 +707,10 @@
         row.addEventListener("focus", () => showTip(d, geom.x(RESULTS.metrics[metric].v[OURS][d]) - 100, top + d * rowH + rowH / 2));
         row.addEventListener("blur", hideTip);
         root.append(row);
-        return { row, range, gain, dots, val };
+        return { row, range, gain, dots, base, val, delta };
       });
+      hideTip();
+      tip.style.left = "0px";
       box.replaceChildren(root, tip);
       place();
       requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add("anim")));
@@ -651,16 +718,26 @@
 
     RESULTS.metrics.forEach((m, i) => {
       const b = mk("button", "", m.label);
+      if (m.short) {
+        b.setAttribute("aria-label", m.label);
+        const narrow = matchMedia("(max-width: 640px)");
+        const label = () => { b.textContent = narrow.matches ? m.short : m.label; };
+        narrow.addEventListener("change", label);
+        label();
+      }
       b.type = "button";
       b.setAttribute("aria-pressed", String(i === 0));
       b.onclick = () => {
         metric = i;
-        for (const o of toggle.children) o.setAttribute("aria-pressed", String(o === b));
+        for (const o of toggle.querySelectorAll("button")) o.setAttribute("aria-pressed", String(o === b));
+        hideTip();
         place();
+        describe();
       };
       toggle.append(b);
     });
 
+    describe();
     build();
     return build;
   }
@@ -1260,6 +1337,7 @@
 
   /* ---------- start, and redraw on resize, font load and theme change ---------- */
 
+  initNavigation();
   const rebuildChart = initResults();
   const rebuildMap = initMap();
   const rebuildHow = initHow();

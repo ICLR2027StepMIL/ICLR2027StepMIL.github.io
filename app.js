@@ -30,9 +30,12 @@
   /* ---------- data ---------- */
 
   const bytes = (b64) => Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+  // the version in the URL of this script ("?v=...") is passed on to the data files, so that a new release of
+  // the page is not mixed with data kept by the browser
+  const VERSION = document.currentScript ? new URL(document.currentScript.src, location.href).search : "";
   const loaded = {};
   function load(key) {
-    return (loaded[key] ??= fetch(`data/${key}.json`)
+    return (loaded[key] ??= fetch(`data/${key}.json${VERSION}`)
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((ds) => {
         for (const bag of ds.demo ? [...ds.bags, ds.demo] : ds.bags) {
@@ -487,7 +490,7 @@
     };
 
     let have;
-    try { have = await (await fetch("data/index.json")).json(); } catch (err) {
+    try { have = await (await fetch(`data/index.json${VERSION}`)).json(); } catch (err) {
       root.textContent = "The examples could not be loaded.";
       return;
     }

@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From Which to When: StepMIL (ICLR 2027)</title>
+<meta name="description" content="StepMIL trains a time series model from bag labels, which specify only the classes present in each bag, and localizes when each class occurs. ICLR 2027.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="From Which to When: Multiple Instance Learning for Temporal Localization in Time Series">
+<meta property="og:description" content="StepMIL learns from labels that specify only which classes occur in a time series. It predicts when each class occurs, timestep by timestep.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314171c'/%3E%3Crect x='5' y='13' width='4' height='6' rx='1' fill='%233cc5f2'/%3E%3Crect x='10' y='13' width='9' height='6' rx='1' fill='%23d4b045'/%3E%3Crect x='20' y='13' width='7' height='6' rx='1' fill='%23bd6a72'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..700&amp;family=Geist:wght@400..600&amp;family=Geist+Mono:wght@400..500&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top">StepMIL</a>
+    <nav aria-label="Sections">
+      <a href="#overview">Overview</a>
+      <a href="#method">Method</a>
+      <a href="#inference">Inference</a>
+      <a href="#datasets">Datasets</a>
+      <a href="#examples">Examples</a>
+      <a href="#results">Results</a>
+      <a href="#citation">Citation</a>
+    </nav>
+    <a class="nav-code" href="https://github.com/ssdkswogns/StepMIL">GitHub</a>
+  </div>
+</header>
+
+<main id="top">
+
+  <section class="hero wrap">
+    <p class="venue">ICLR 2027</p>
+    <h1 aria-label="From Which to When">
+      <span class="h-dim">From</span>
+      <span class="h-key">Which<i class="marks" aria-hidden="true"><b></b><b></b><b></b><b></b></i></span>
+      <span class="h-dim">to</span>
+      <span class="h-key">When<i class="marks is-line" aria-hidden="true"><b></b><b></b><b></b><b></b></i></span>
+    </h1>
+    <p class="subtitle">Multiple Instance Learning for Temporal Localization in Time Series</p>
+
+    <div class="hero-meta">
+      <div class="byline">
+        <p class="authors">
+          <span>Jaehoon Ahn<sup>*</sup><a class="in" href="https://www.linkedin.com/in/jaehoon-ahn-422a37309" target="_blank" rel="noopener" aria-label="Jaehoon Ahn on LinkedIn" title="Jaehoon Ahn on LinkedIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg></a></span>
+          <span>Giyong Moon<sup>*</sup><a class="in" href="https://www.linkedin.com/in/shdragron" target="_blank" rel="noopener" aria-label="Giyong Moon on LinkedIn" title="Giyong Moon on LinkedIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z"/></svg></a></span>
+          <span>Soonmin Hwang<sup>†</sup></span>
+        </p>
+        <p class="affil">Hanyang University <span class="affil-note"><sup>*</sup> equal contribution · <sup>†</sup> corresponding author</span></p>
+      </div>
+      <div class="actions">
+        <span class="btn is-off" aria-disabled="true" title="The arXiv version is not out yet">Paper <small>arXiv soon</small></span>
+        <a class="btn is-main" href="https://github.com/ssdkswogns/StepMIL">Code</a>
+        <a class="btn" href="#citation">BibTeX</a>
+      </div>
+    </div>
+
+    <figure class="demo" id="demo">
+      <div class="demo-head">
+        <p class="demo-title">StepMIL is trained with labels that specify <em>which</em> classes occur in a time series. It predicts <em>when</em> each class occurs.</p>
+        <div class="seg" role="group" aria-label="What to show">
+          <button type="button" data-mode="which" aria-pressed="true">Which <span>training supervision</span></button>
+          <button type="button" data-mode="when" aria-pressed="false">When <span>StepMIL prediction</span></button>
+        </div>
+      </div>
+      <div class="tl is-which" id="demo-tl" tabindex="0" aria-label="Timeline of one HAPT test bag. Use the left and right arrow keys to move the time cursor."></div>
+      <figcaption id="demo-cap">A 30-second test bag from HAPT (waist-worn smartphone, 25 Hz). Hover over the timeline to inspect the class at each timestep.</figcaption>
+    </figure>
+  </section>
+
+  <section class="wrap sec" id="overview">
+    <h2>From bag-level supervision to timestep-level localization</h2>
+    <div class="cols">
+      <div class="prose">
+        <p>Multiple instance learning (MIL) trains a time series classifier from <strong>bag labels</strong>: for each bag, only the set of classes occurring within it is annotated. Such labels are inexpensive to collect, and they indicate <em>which</em> classes are present.</p>
+        <p>Many applications of time series require more: the activity at each moment, the sleep stage of each epoch, the type of each heartbeat. This is temporal localization, which asks <em>when</em> each class occurs.</p>
+        <p><strong>StepMIL</strong> extends MIL to temporal localization with the same bag-level annotations. Timestep labels are never used for training; they are used only to evaluate the final model.</p>
+      </div>
+      <dl class="facts">
+        <div><dt><a href="#inference">No inference cost</a></dt><dd>Local soft-target propagation is a training-only objective.</dd></div>
+        <div><dt><a href="#datasets">6 datasets</a></dt><dd>Activity recognition, sleep staging and electrocardiography.</dd></div>
+        <div><dt><a href="#results">6 of 6</a></dt><dd>Highest instance macro-F1 and Cohen's κ on every dataset, compared with five MIL baselines.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="wrap sec" id="method">
+    <h2>Two principles, one shared evidence head</h2>
+    <p class="lede">Bag-level supervision reaches only the timesteps selected by pooling. StepMIL makes this selection sparse and class-wise, and supervises the remaining timesteps through local soft-target propagation.</p>
+
+    <div class="how" id="how">
+      <div class="how-row">
+        <div class="how-text">
+          <p class="how-num">Input</p>
+          <p>A bag and its bag label, i.e., the set of classes present, without temporal information. Classes A, B and C occur for unequal durations; class D is absent.</p>
+        </div>
+        <div class="how-fig" data-fig="input"></div>
+      </div>
+      <div class="how-row">
+        <div class="how-text">
+          <p class="how-num">1</p>
+          <h3>Shared class evidence</h3>
+          <p>A shared evidence head assigns a score to every timestep and every class, irrespective of the bag label. Pooling, the propagation targets and the final prediction are all computed from these scores.</p>
+        </div>
+        <div class="how-fig" data-fig="score"></div>
+      </div>
+      <div class="how-row">
+        <div class="how-text">
+          <p class="how-num">2</p>
+          <h3>Class-wise sparse temporal pooling</h3>
+          <p>For each class, the bag prediction is the mean of its top-k scores, with k equal to one eighth of the bag length and selected independently per class. The bag loss supervises only these timesteps: it raises the scores of the present classes A, B and C and lowers those of the absent class D.</p>
+        </div>
+        <div class="how-fig" data-fig="select"></div>
+      </div>
+      <div class="how-row how-lstp" id="lstp" tabindex="0" role="group" aria-label="Local Soft-Target Propagation on the example bag. The left and right arrow keys move between timesteps.">
+        <div class="how-text lstp-head">
+          <p class="how-num">3</p>
+          <h3>Local Soft-Target Propagation <span class="tag">training only</span></h3>
+          <p>The bag loss supervises only the pooled timesteps. LSTP assigns a soft target to every timestep, derived from the current scores and from the temporal continuity of adjacent timesteps. Hover over or tap the figure to inspect a timestep, press Play to traverse the bag, and disable a gate to observe its effect.</p>
+        </div>
+        <div class="how-sub">
+          <div class="how-text">
+            <h4>Bag-constrained targets</h4>
+            <p>The scores of each timestep are normalized over the classes in the bag label only, which yields its initial soft target. The absent class D receives zero mass regardless of its score. Several initial targets are ambiguous between two classes, and one favors an incorrect class.</p>
+          </div>
+          <div class="how-fig" data-fig="init"></div>
+        </div>
+        <div class="how-sub">
+          <div class="how-text">
+            <div class="sub-head">
+              <h4>Source reliability gate</h4>
+              <button type="button" class="gate" id="gate-rel" role="switch" aria-checked="true" aria-label="Source reliability gate"><i></i><span>on</span></button>
+            </div>
+            <div class="swap" id="gate-rel-text">
+              <p>A timestep whose initial target is concentrated on one class is a reliable source. The contribution of a timestep with an ambiguous target is down-weighted according to the entropy of that target.</p>
+              <p class="gate-note is-out">Disabled: all timesteps contribute equally, so ambiguous targets diffuse into the adjacent timesteps.</p>
+            </div>
+          </div>
+          <div class="how-fig" data-fig="rel"></div>
+        </div>
+        <div class="how-sub">
+          <div class="how-text">
+            <div class="sub-head">
+              <h4>Edge affinity gate</h4>
+              <button type="button" class="gate" id="gate-aff" role="switch" aria-checked="true" aria-label="Edge affinity gate"><i></i><span>on</span></button>
+            </div>
+            <div class="swap" id="gate-aff-text">
+              <p>Adjacent timesteps with similar features are likely to share a class. The edge weight decreases with feature dissimilarity, which attenuates propagation across class boundaries.</p>
+              <p class="gate-note is-out">Disabled: all edges have unit weight, so confident targets propagate across class boundaries and bias the adjacent targets toward an incorrect class.</p>
+            </div>
+          </div>
+          <div class="how-fig" data-fig="aff"></div>
+        </div>
+        <div class="how-sub">
+          <div class="how-text">
+            <h4>Propagation</h4>
+            <p>The target of each timestep is recomputed as the gate-weighted average of its own initial target and those of its two neighbors. Ambiguity decreases near reliable sources, while class boundaries are preserved.</p>
+          </div>
+          <div class="how-cell">
+            <div class="how-fig" data-fig="spread"></div>
+            <div class="lstp-foot">
+              <button class="lstp-play" id="lstp-play" type="button" aria-pressed="false" aria-label="Play the traversal of the bag">
+                <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path class="i-play" d="M2 1v8l7-4z"/><path class="i-stop" d="M2 2h6v6H2z"/></svg><span>Play</span>
+              </button>
+              <p class="lstp-read" id="lstp-read"></p>
+            </div>
+          </div>
+        </div>
+        <div class="how-sub">
+          <div class="how-text">
+            <h4>Weighted supervision</h4>
+            <p>The propagated targets supervise the timestep-level class distribution computed from the same scores. Each timestep is weighted by the confidence of its target and by the reliability mass it received.</p>
+          </div>
+          <div class="how-fig" data-fig="weight"></div>
+        </div>
+      </div>
+      <div class="how-row">
+        <div class="how-text">
+          <p class="how-num">Output</p>
+          <p>At inference, each timestep is assigned its highest-scoring class.</p>
+        </div>
+        <div class="how-fig" data-fig="output"></div>
+      </div>
+    </div>
+    <p class="how-note">Schematic example: a bag of 24 timesteps in which classes A, B and C are present and class D is absent. All quantities in step 3 are computed from the scores of step 1 with the equations of the method.</p>
+  </section>
+
+  <section class="wrap sec" id="inference">
+    <h2>No additional cost at inference</h2>
+    <p class="lede">Local soft-target propagation shapes the evidence scores during training only. At inference, the encoder and the shared evidence head produce the prediction, and each timestep is assigned its highest-scoring class.</p>
+
+    <figure class="plate" id="arch">
+      <div class="arch-bar">
+        <div class="seg" role="group" aria-label="Phase">
+          <button type="button" data-phase="train" aria-pressed="true">Training</button>
+          <button type="button" data-phase="infer" aria-pressed="false">Inference</button>
+        </div>
+      </div>
+      <div class="arch-frame">
+        <div class="arch-stack">
+          <img src="architecture.png" alt="Architecture of StepMIL. An encoder produces instance features. A cosine head with learnable class-wise directions turns them into shared class evidence. Class-wise sparse temporal pooling averages the top-k evidence of each class into the bag prediction. During training, Local Soft-Target Propagation builds bag-constrained initial targets, gates them by source reliability and edge affinity, propagates them between adjacent timesteps and supervises the evidence scores." width="2685" height="1049" loading="lazy">
+          <div class="arch-soft" aria-hidden="true"><img src="architecture.png" alt="" width="2685" height="1049" loading="lazy"></div>
+          <p class="arch-off" aria-hidden="true">Training only · not executed at inference</p>
+        </div>
+      </div>
+    </figure>
+  </section>
+
+  <section class="wrap sec" id="datasets">
+    <h2>Six benchmarks across temporal scales</h2>
+    <p class="lede">Bags contain 750 to 90,000 instances, sampled at 25 to 360 Hz, and span 10 s to 30 min.</p>
+
+    <figure class="map" id="map">
+      <div class="map-plot">
+        <ul class="res-legend map-legend" id="map-legend" aria-hidden="true"></ul>
+        <div class="chart" id="map-chart"></div>
+        <details class="res-table">
+          <summary>Show the datasets as a table</summary>
+          <div class="table-scroll" id="map-table"></div>
+        </details>
+      </div>
+      <figcaption class="map-text">
+        <ul class="map-key">
+          <li><b>Horizontal</b> sampling time per instance</li>
+          <li><b>Vertical</b> instances per bag</li>
+          <li><b>Dashed lines</b> constant bag duration</li>
+        </ul>
+        <p class="map-hint">Hover over a point for details.</p>
+      </figcaption>
+    </figure>
+  </section>
+
+  <section class="wrap sec" id="examples">
+    <h2>Qualitative results on test bags</h2>
+    <p class="lede">All models are trained with bag labels only. Select a dataset and a test bag, then hover over the timeline to compare the predictions at a given timestep.</p>
+
+    <div class="ex" id="ex">
+      <div class="ex-bar">
+        <div class="tabs" role="tablist" aria-label="Dataset" id="ex-tabs"></div>
+      </div>
+      <div class="ex-meta">
+        <p class="ex-desc" id="ex-desc"></p>
+        <div class="ex-bags">
+          <span class="ex-bags-label" id="ex-bags-label">Test bag</span>
+          <div class="chips-btn" role="group" aria-labelledby="ex-bags-label" id="ex-bags"></div>
+        </div>
+      </div>
+      <p class="ex-gain" id="ex-gain"></p>
+      <div class="legend" id="ex-legend"></div>
+      <div class="tl" id="ex-tl" tabindex="0" aria-label="Timeline of the selected test bag. Use the left and right arrow keys to move the time cursor."></div>
+      <p class="ex-note" id="ex-note"></p>
+    </div>
+  </section>
+
+  <section class="wrap sec" id="results">
+    <h2>Results on six datasets</h2>
+    <p class="lede">Mean over three seeds. All methods share the same InceptionTime encoder, data splits, training budget and checkpoint-selection rule.</p>
+
+    <div class="res">
+      <div class="res-bar">
+        <div class="seg" role="group" aria-label="Metric" id="res-metrics"></div>
+        <ul class="res-legend" aria-hidden="true">
+          <li><i class="k k-ours"></i>StepMIL</li>
+          <li><i class="k k-base"></i>MI-Net, ABMIL, Additive MIL, MILLET, TimeMIL</li>
+        </ul>
+      </div>
+      <div class="chart" id="res-chart"></div>
+      <p class="res-sum" id="res-sum"></p>
+      <details class="res-table">
+        <summary>Show the numbers as a table</summary>
+        <div class="table-scroll" id="res-table"></div>
+      </details>
+    </div>
+  </section>
+
+  <section class="wrap sec" id="citation">
+    <h2>Citation</h2>
+    <div class="cite">
+      <button type="button" class="btn copy" id="copy-bib">Copy</button>
+<pre id="bib">@inproceedings{ahn2027stepmil,
+  title     = {From Which to When: Multiple Instance Learning for Temporal Localization in Time Series},
+  author    = {Ahn, Jaehoon and Moon, Giyong and Hwang, Soonmin},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2027}
+}</pre>
+    </div>
+  </section>
+
+</main>
+
+<footer class="wrap foot">
+  <p>Hanyang University. Code released under the Apache License 2.0 at <a href="https://github.com/ssdkswogns/StepMIL">github.com/ssdkswogns/StepMIL</a>.</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

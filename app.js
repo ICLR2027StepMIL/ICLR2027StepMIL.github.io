@@ -374,6 +374,29 @@
       }
     });
     matchMedia("(max-width: 860px)").addEventListener("change", close);
+
+    const links = [...nav.querySelectorAll('a[href^="#"]')];
+    const sections = links.map((link) => $(link.hash));
+    const name = toggle.querySelector("span");
+    let current = -1;
+    const locate = () => {
+      const atEnd = scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+      const readingLine = Math.max(112, Math.min(220, innerHeight * 0.24));
+      let next = -1;
+      sections.forEach((section, i) => {
+        if (atEnd || section.getBoundingClientRect().top <= readingLine) next = i;
+      });
+      if (next === current) return;
+      if (current >= 0) links[current].removeAttribute("aria-current");
+      current = next;
+      if (current >= 0) links[current].setAttribute("aria-current", "location");
+      name.textContent = current < 0 ? "Sections" : links[current].textContent;
+      toggle.setAttribute("aria-label", current < 0 ? "Sections" : `Sections, currently ${name.textContent}`);
+    };
+    addEventListener("scroll", locate, { passive: true });
+    addEventListener("resize", locate);
+    new ResizeObserver(locate).observe(document.body);
+    locate();
   }
 
   /* ---------- segmented controls: the mark of the selected button slides to the next one ---------- */
@@ -996,7 +1019,38 @@
         return { src: src.map((o) => ({ j: o.j, share: o.w / mass })), q, weight: mass * certainty(q) / 3 };
       });
     };
-    let focus = TOY.focus, parts = null, timer = 0, walking = false, origin = null;
+    const original = propagate();
+    const how = $("#how"), play = $("#lstp-play"), time = $("#lstp-time");
+    const count = $("#lstp-count"), weights = $("#lstp-read"), target = $("#target-read");
+    const motion = matchMedia("(prefers-reduced-motion: no-preference)");
+    let focus = TOY.focus, parts = null, timer = 0, walking = false, started = false;
+    time.max = T;
+
+    const updateControls = () => {
+      const action = walking ? "Pause" : focus === T - 1 ? "Replay" : "Play";
+      play.dataset.action = action;
+      play.querySelector("span").textContent = action;
+      count.textContent = `${focus + 1} / ${T}`;
+      time.value = focus + 1;
+      time.setAttribute("aria-valuetext", `${focus + 1} of ${T}`);
+      time.style.setProperty("--progress", `${100 * focus / (T - 1)}%`);
+    };
+
+    const readTarget = (q) => {
+      const comparing = !gates.rel || !gates.aff;
+      const pct = (v) => `${Math.round(v * 100)}%`;
+      const label = comparing ? "Both on → current" : "Target";
+      target.replaceChildren(mk("span", "target-label", label));
+      q.forEach((v, i) => {
+        const item = mk("span", "target-class");
+        const key = mk("b", "", letters[i]);
+        key.style.setProperty("--class-color", `var(${SLOTS[i]})`);
+        item.append(key);
+        if (comparing) item.append(mk("span", "before", `${pct(original[focus].q[i])} → `));
+        item.append(pct(v));
+        target.append(item);
+      });
+    };
 
     const wave = (u) => {
       const f = [
@@ -1013,10 +1067,13 @@
     };
 
     // redraw what depends on the gates and on the followed timestep
-    const apply = () => {
+    const apply = (gateChanged = false) => {
       if (!parts) return;
       const { x, mid, cw, rmax, lw, colY, colH, barY, barH } = parts;
       const out = propagate(), lo = Math.max(focus - 1, 0), hi = Math.min(focus + 1, T - 1);
+      how.style.setProperty("--cursor-left", `${mid(focus) - parts.pitch / 2}px`);
+      how.style.setProperty("--cursor-width", `${parts.pitch}px`);
+      updateControls();
       for (const b of parts.wide) set(b, { x: (x(lo) - 3).toFixed(1), width: (x(hi) + cw + 6 - x(lo)).toFixed(1) });
       for (const b of parts.narrow) set(b, { x: (x(focus) - 3).toFixed(1), width: (cw + 6).toFixed(1) });
       parts.tip.style.transform = `translate(${mid(focus).toFixed(1)}px, ${colY - 2}px)`;
@@ -1036,9 +1093,18 @@
           set(line, { "stroke-width": (on ? 1.2 + 4.5 * share : 1).toFixed(2), opacity: (on ? 1 : 0.1 + 0.5 * share).toFixed(2) });
         });
       }
-      const names = { "-1": "left", 0: "self", 1: "right" };
-      $("#lstp-read").textContent = `Propagation weights at timestep ${focus + 1}: ` +
-        out[focus].src.map(({ j, share }) => `${names[j - focus]} ${Math.round(share * 100)}%`).join(" \u00b7 ");
+      if (gateChanged) {
+        const changed = out.flatMap(({ q }, t) => q.some((v, i) =>
+          Math.abs(v - parts.previous[t].q[i]) >= 0.05) ? parts.targets[t].concat(parts.bars[t]) : []);
+        if (motion.matches) for (const el of changed) {
+          el.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 600, easing: "ease-out" });
+        }
+      }
+      parts.previous = out;
+      const names = { "-1": "Left", 0: "Self", 1: "Right" };
+      weights.textContent = out[focus].src.map(({ j, share }) =>
+        `${names[j - focus]} ${Math.round(share * 100)}%`).join("  ·  ");
+      readTarget(out[focus].q);
     };
 
     const build = () => {
@@ -1173,7 +1239,7 @@
         columns(spread).forEach((rects, t) => stack(rects, q0[t], 2, miniH));    // the initial targets again, as sources
         const fans = steps.map((t) => [t - 1, t, t + 1].map((j) => (j < 0 || j >= T ? null
           : spread.appendChild(svg("line", { class: "fan", x1: mid(j).toFixed(1), y1: fanY, x2: mid(t).toFixed(1), y2: colY - 7 })))));
-        const tip = spread.appendChild(svg("path", { class: "tip", d: "M-4 -5H4L0 0Z" }));
+        const tip = spread.appendChild(svg("path", { class: "arrow", d: "M-4 -5H4L0 0Z" }));
         const targets = columns(spread);
         cap(spread, 11, "initial", "");
         cap(spread, colY + colH / 2 + 4, "propagated target", "target");
@@ -1205,79 +1271,89 @@
       }
     };
 
-    // follow a timestep: pointer, touch, or the arrow keys
+    // Play from the start on the first run. Pause preserves the current timestep.
+    const pause = () => {
+      clearTimeout(timer);
+      walking = false;
+      updateControls();
+    };
     const follow = (t) => {
       const next = Math.max(0, Math.min(T - 1, t));
       if (next === focus) return;
       focus = next;
       apply();
     };
-    const lstp = $("#lstp"), play = $("#lstp-play");
-    const STEP = 420;                                     // ms the walk spends on one timestep
-    const setWalking = (on) => {
-      walking = on;
-      origin = null;
-      lstp.classList.toggle("is-walking", on);
-      play.setAttribute("aria-pressed", String(on));
-      play.querySelector("span").textContent = on ? "Stop" : "Play";
+    const tick = () => {
+      follow(focus + 1);
+      if (focus === T - 1) pause();
+      else timer = setTimeout(tick, 500);
     };
-    const stop = () => { clearTimeout(timer); timer = 0; if (walking) setWalking(false); };
-    // walk the followed timestep across the bag once, then return to the default one
-    const walk = () => {
-      stop();
-      setWalking(true);
-      let t = 0;
-      const tick = () => {
+    play.onclick = () => {
+      if (walking) return pause();
+      if (!started || focus === T - 1) focus = 0;
+      started = walking = true;
+      apply();
+      timer = setTimeout(tick, 500);
+    };
+    time.onpointerdown = pause;
+    time.oninput = () => {
+      const next = time.valueAsNumber - 1;
+      started = true;
+      if (walking) pause();
+      follow(next);
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) pause();
+    });
+
+    for (const fig of Object.values(figs)) {
+      const pick = (event) => {
+        if (!parts || (event.type === "pointermove" && (walking || event.pointerType === "touch" && !event.buttons))) return;
+        const dx = event.clientX - fig.getBoundingClientRect().left - parts.gl;
+        const t = Math.floor((dx + (parts.pitch - parts.cw) / 2) / parts.pitch);
+        if (t < 0 || t >= T) return;
+        if (walking) pause();
+        started = true;
         follow(t);
-        if (++t < T) { timer = setTimeout(tick, STEP); return; }
-        timer = setTimeout(() => { follow(TOY.focus); timer = setTimeout(stop, STEP); }, STEP * 2);
       };
-      tick();
-    };
-    play.onclick = () => (walking ? stop() : walk());
-    for (const name of ["init", "rel", "aff", "spread", "weight"]) {
-      const pick = (ev2) => {
-        if (!parts) return;
-        if (walking && ev2.type === "pointermove") {      // a resting pointer does not interrupt the walk
-          origin ??= [ev2.clientX, ev2.clientY];
-          if (Math.hypot(ev2.clientX - origin[0], ev2.clientY - origin[1]) < 6) return;
-        }
-        stop();
-        const left = figs[name].getBoundingClientRect().left;
-        follow(Math.floor((ev2.clientX - left - parts.gl + (parts.pitch - parts.cw) / 2) / parts.pitch));
-      };
-      figs[name].addEventListener("pointermove", pick);
-      figs[name].addEventListener("pointerdown", pick);
+      fig.addEventListener("pointermove", pick);
+      fig.addEventListener("pointerdown", pick);
     }
-    lstp.addEventListener("keydown", (ev2) => {
-      const step = { ArrowLeft: -1, ArrowRight: 1 }[ev2.key];
+    how.addEventListener("keydown", (event) => {
+      if (event.target === time) return; // native range keys already emit input
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
       if (!step) return;
-      ev2.preventDefault();
-      stop();
+      event.preventDefault();
+      started = true;
+      pause();
       follow(focus + step);
     });
-    for (const [id, key] of [["gate-rel", "rel"], ["gate-aff", "aff"]]) {
-      const btn = $(`#${id}`), [on, off] = $(`#${id}-text`).children;
-      btn.onclick = () => {
-        gates[key] = !gates[key];
-        btn.setAttribute("aria-checked", String(gates[key]));
-        btn.querySelector("span").textContent = gates[key] ? "on" : "off";
-        on.classList.toggle("is-out", !gates[key]);
-        off.classList.toggle("is-out", gates[key]);
-        apply();
+
+    const setGate = (key, enabled) => {
+      const btn = $(`#gate-${key}`), [on, off] = $(`#gate-${key}-text`).children;
+      gates[key] = enabled;
+      btn.setAttribute("aria-checked", String(enabled));
+      btn.querySelector("span").textContent = enabled ? "on" : "off";
+      on.classList.toggle("is-out", !enabled);
+      off.classList.toggle("is-out", enabled);
+    };
+    for (const key of Object.keys(gates)) {
+      $(`#gate-${key}`).onclick = () => {
+        pause();
+        started = true;
+        // The two examples in the explanations are the ambiguous source and the first boundary.
+        if (gates[key]) focus = key === "rel" ? 6 : seg[1][0];
+        setGate(key, !gates[key]);
+        apply(true);
       };
     }
-
-    // the first time the figure is seen, walk the followed timestep across the bag once
-    const moving = matchMedia("(prefers-reduced-motion: no-preference)").matches;
-    if (moving && "IntersectionObserver" in window) {
-      const seen = new IntersectionObserver((entries) => {
-        if (!entries.some((en) => en.isIntersecting)) return;
-        seen.disconnect();
-        timer = setTimeout(walk, 500);
-      }, { threshold: 0.6 });
-      seen.observe(figs.spread);
-    }
+    $("#lstp-reset").onclick = () => {
+      pause();
+      started = false;
+      focus = TOY.focus;
+      for (const key of Object.keys(gates)) setGate(key, true);
+      apply(true);
+    };
 
     let sig = "";
     const rebuild = () => {

@@ -77,7 +77,7 @@
     const ctx = canvas.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    return { ctx, w, h };
+    return { ctx, w, h, dpr };
   }
 
   function drawSignal(canvas, channels) {
@@ -110,16 +110,19 @@
     }
   }
 
-  function drawStrip(canvas, segs, bins, colorOf, labelOf) {
+  function drawStrip(canvas, segs, bins, colorOf, labelOf, separate = false) {
     const f = fit(canvas);
     if (!f) return;
-    const { ctx, w, h } = f;
+    const { ctx, w, h, dpr } = f;
     const wide = (seg) => seg && (seg[1] / bins) * w > 8;
     segs.forEach(([start, len, c], i) => {
       const x0 = (start / bins) * w, x1 = ((start + len) / bins) * w;
-      const gap = wide(segs[i]) && wide(segs[i + 1]) ? 1.5 : 0;   // surface gap between two wide segments
+      // Cover the last device pixel before the next fill to avoid hairline seams.
+      const right = separate
+        ? x1 - (wide(segs[i]) && wide(segs[i + 1]) ? 1.5 : 0)
+        : Math.ceil(x1 * dpr) / dpr;
       ctx.fillStyle = tok(colorOf(c));
-      ctx.fillRect(x0, 0, Math.max(x1 - x0 - gap, 0.6), h);
+      ctx.fillRect(x0, 0, Math.max(right - x0, 0.6), h);
     });
     if (!labelOf) return;
     ctx.font = `500 ${Math.min(14, Math.max(11.5, h * 0.4))}px ${tok("--font-body")}`;
@@ -230,7 +233,7 @@
         }
         tracks.push(track);
         draws.push(() => drawStrip(canvas, segs, ds.bins, (c) => colorVar(bag, c),
-                                   spec.labels ? (c) => className(ds, c) : null));
+                                   spec.labels ? (c) => className(ds, c) : null, spec.separate));
         const acc = spec.key === "gt" ? null : bag.acc[spec.key];
         classRead(val, segs, acc == null ? "" : `acc ${acc.toFixed(2)}`);
       } else if (spec.type === "evidence") {
@@ -439,9 +442,9 @@
       { type: "signal" },
       { type: "chips", label: "Bag label", sub: "all that training sees", hint: "no timestamps" },
       { type: "strip", key: "stepmil", label: "StepMIL", sub: "prediction", cls: "tl-ours",
-        labels: true, ask: "when does each class occur?" },
+        labels: true, separate: true, ask: "when does each class occur?" },
       { type: "strip", key: "gt", label: "Ground truth", sub: "evaluation only",
-        labels: true, ask: "never shown during training" },
+        labels: true, separate: true, ask: "never shown during training" },
       { type: "axis" },
     ]);
     const buttons = document.querySelectorAll("#demo .seg button");
